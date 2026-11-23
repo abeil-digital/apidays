@@ -8755,6 +8755,31 @@ production à faire par Vincent** une fois le déploiement Vercel terminé. Vér
 - **Règle de test rappelée par Vincent (06/11/2026)** : tests uniquement sur le tenant `abeil-sandbox`, jamais de lecture ni d'écriture du tenant
   `abeil` (même base Supabase que le sandbox) ; requêtes de contrôle toujours filtrées par tenant.
 
+**RTT : acquisition du dernier mois de la période comptée dès le 1er du mois (23/11/2026, à valider avec Delphine avant commit)** : cas de Lucie (2,5 j au
+23/11, veut poser 3 j en décembre). L'acquisition RTT d'un mois est créditée le 1er du mois suivant ; celle de décembre tombait donc au 1er janvier,
+dans la nouvelle période, sans report RTT : 11 mois seulement au 31/12, **0,25 j perdu par collaborateur et par an**, pose bloquée au-delà de 2,75 j.
+**Décision de Vincent (option A, RTT uniquement — ni CP ni CPA)** : dans le dernier mois de la période RTT (décembre pour une année civile),
+l'acquisition de ce mois est comptée dès le 1er (`moisAcquisRtt`, `lib/data/soldes.repository.ts`, plafonné à 12), aux trois endroits où le RTT est
+calculé : solde affiché (`fetchSoldes`), solde projeté à la pose (`fetchSoldeAnticipe`, utilisé par la fenêtre « Poser un congé ») et historique du
+solde (`fetchHistoriqueRtt`). Les autres mois ne changent pas. Effet visible : au 1er décembre le solde RTT monte d'un coup de 2 acquisitions (novembre
+et décembre, +0,5 j à temps plein).
+- **Vérifié sur le sandbox** (jamais sur Abeil) : banc d'essai (`scripts/moteur-solde`, oracle mis à jour avec la même règle) — écart moteur/oracle RTT
+  nul en décembre pour Olivier, Delphine et Vincent (avant : −0,25) ; `Salarie Test` (80 %) garde un écart de −0,20 déjà présent en novembre, sans
+  rapport (l'oracle suppose un temps plein). Solde projeté RTT d'Olivier : 30/11 = 0,75, 01/12 = **1,25** (avant 1,00), 31/12 = 1,25, 05/01/2027 = 0
+  (nouvelle période) ; CPA inchangé. **Fenêtre de pose vérifiée en navigateur** : « À la date de la demande » = 1,25 j pour une demande RTT en
+  décembre (21→22/12, 23→24/12, 28→30/12, 30→31/12), 0,75 j pour une demande finissant fin novembre ; le bouton reste désactivé si le solde « après » est négatif.
+- **Banc d'essai** : `comparer-abeil.mjs` lit maintenant le tenant `TENANT` (défaut `abeil-sandbox`) et refuse `abeil` sans `AUTORISER_ABEIL=1`
+  (règle du 06/11/2026).
+- **« Vérifier les fiches de paie » (23/11/2026)** : cet écran ajoute à part l'acquisition du mois aux deux photos de fin de mois
+  (`fetchAcquisitionsDuMois`), parce que le moteur ne la comptait pas encore. Avec la nouvelle règle, décembre aurait été compté **deux fois**
+  (vérifié sur le sandbox : moisEnCours +0,25 et « écart non expliqué » de 0,25 pour chaque collaborateur). Corrigé : `fetchAcquisitionsDuMois`
+  renvoie `rttDejaDansSolde` et `fetchComparaisonSoldes` n'ajoute plus l'acquisition quand le moteur l'a déjà comptée (la colonne « Acquisition »
+  affiche toujours 0,25). **Vérifié** sur novembre, décembre 2026 et janvier 2027 (sandbox) : résultats **identiques à ceux d'avant toute
+  modification**, pour tous les collaborateurs. Janvier 2027 affiche déjà, avant comme après, un « écart non expliqué » (RTT qui repart à zéro avec
+  l'année civile, sans report) : faux positif de bascule, même nature que celui déjà au Backlog pour juin 2027 — non lié à cette modification.
+- **Reste à trancher** : accord de Delphine (avance de 0,25 j), cas d'un contrat qui se termine en décembre (le mois est compté comme les autres, via
+  `moisLimite`).
+
 ## À faire
 
 Voir [Backlog.md](Backlog.md) — liste unique désormais (25/08/2026, cette section faisait doublon,

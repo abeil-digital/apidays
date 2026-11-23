@@ -897,6 +897,10 @@ async function fetchMouvementsExport(
  * n'est pas encore pris en compte ; une fois validé, `fetchSoldes(...).valeur`
  * seul est déjà le nombre à jour, aucun aperçu à construire.
  *
+ * **Dernier mois de la période RTT (23/11/2026)** : le moteur y compte déjà
+ * l'acquisition du mois dès le 1er (`moisAcquisRtt`) — `rttDejaDansSolde`
+ * évite de l'ajouter une deuxième fois à la photo de fin de mois (décembre).
+ *
  * **Acquisition du mois incluse dans la photo de fin de mois (06/10/2026)** :
  * le moteur ne crédite RTT/CPA qu'au 1er du mois suivant, donc `fetchSoldes`
  * au 30/06 ignore l'acquisition de juin alors que la fiche de paie la montre.
@@ -963,7 +967,7 @@ export async function fetchComparaisonSoldes(
                 rtt: { valeur: soldeInitial.rtt },
                 cpa: { valeur: soldeInitial.cpa },
               },
-              { rtt: 0, cpa: 0 },
+              { rtt: 0, cpa: 0, rttDejaDansSolde: false },
             ]
           : await Promise.all([
               fetchSoldes(u.id, finMoisPrecedent, { ancrageTransmission: "periode" }),
@@ -993,8 +997,10 @@ export async function fetchComparaisonSoldes(
           ajustementsParCle[`${u.id}:CP`] ?? 0,
         ),
         rtt: categorie(
-          soldesPrecedent.rtt.valeur + acqPrecedent.rtt,
-          soldesEnCours.rtt.valeur + acqEnCours.rtt + ajoutApercu.rtt,
+          soldesPrecedent.rtt.valeur + (acqPrecedent.rttDejaDansSolde ? 0 : acqPrecedent.rtt),
+          soldesEnCours.rtt.valeur +
+            (acqEnCours.rttDejaDansSolde ? 0 : acqEnCours.rtt) +
+            ajoutApercu.rtt,
           mouvements.rtt,
           acqEnCours.rtt,
           ajustementsParCle[`${u.id}:RTT`] ?? 0,

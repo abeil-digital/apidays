@@ -136,6 +136,24 @@ function moisEntiersEcoules(debut: Date, reference: Date): number {
   return Math.min(12, Math.max(0, mois));
 }
 
+// Mois d'acquisition RTT comptés à `reference` (23/11/2026, demande de Vincent :
+// RTT uniquement, ni CP ni CPA). Règle de base : mois entiers écoulés
+// (`moisEntiersEcoules`, une acquisition est créditée le 1er du mois suivant).
+// Exception : dans le DERNIER mois de la période (décembre pour une année
+// civile), l'acquisition de ce mois est comptée dès le 1er du mois — sinon elle
+// tomberait dans la période suivante, sans report RTT, et ne serait jamais
+// posable (le 12e quart de jour, 0,25 j par an et par collaborateur). Plafonné à
+// 12, comme `moisEntiersEcoules`.
+function moisAcquisRtt(debut: Date, reference: Date, periode: Periode): number {
+  const mois = moisEntiersEcoules(debut, reference);
+  const debutDernierMois = new Date(
+    Date.UTC(periode.fin.getUTCFullYear(), periode.fin.getUTCMonth(), 1),
+  );
+  const dansDernierMois =
+    reference >= debutDernierMois && reference >= debut && reference <= periode.fin;
+  return dansDernierMois ? Math.min(12, mois + 1) : mois;
+}
+
 function ansAnciennete(dateReferenceIso: string, reference: Date): number {
   const debut = new Date(`${dateReferenceIso}T00:00:00Z`);
   let ans = reference.getUTCFullYear() - debut.getUTCFullYear();
@@ -376,7 +394,7 @@ function montantAcquisitionMois(
 export async function fetchAcquisitionsDuMois(
   utilisateurId: string,
   moisIso: string,
-): Promise<{ rtt: number; cpa: number }> {
+): Promise<{ rtt: number; cpa: number; rttDejaDansSolde: boolean }> {
   const supabase = createClient();
   const [{ data: utilisateurRow }, reglesAcquisition, historiqueTaux, soldeInitial] =
     await Promise.all([
@@ -389,13 +407,14 @@ export async function fetchAcquisitionsDuMois(
       fetchHistoriqueTauxActivite(utilisateurId),
       fetchSoldeInitial(utilisateurId),
     ]);
-  if (!utilisateurRow) return { rtt: 0, cpa: 0 };
+  if (!utilisateurRow) return { rtt: 0, cpa: 0, rttDejaDansSolde: false };
 
   const moisLimite: string | null = utilisateurRow.date_fin_contrat
     ? utilisateurRow.date_fin_contrat.slice(0, 7)
     : null;
-  if (moisLimite && moisIso > moisLimite) return { rtt: 0, cpa: 0 };
-  if (soldeInitial && moisIso < soldeInitial.dateReference.slice(0, 7)) return { rtt: 0, cpa: 0 };
+  if (moisLimite && moisIso > moisLimite) return { rtt: 0, cpa: 0, rttDejaDansSolde: false };
+  if (soldeInitial && moisIso < soldeInitial.dateReference.slice(0, 7))
+    return { rtt: 0, cpa: 0, rttDejaDansSolde: false };
 
   const tauxActuel = Number(utilisateurRow.taux_activite ?? 100);
   const regleRTT = reglesAcquisition.find((r) => r.typeAbsence === "RTT");
@@ -430,7 +449,25 @@ export async function fetchAcquisitionsDuMois(
     acquisition(regleRTT, "RTT", false),
     acquisition(regleCP, "CP", true),
   ]);
-  return { rtt, cpa };
+
+  // `rttDejaDansSolde` (23/11/2026) : dans le dernier mois de la période RTT,
+  // `fetchSoldes` compte déjà l'acquisition du mois (`moisAcquisRtt`) — l'appelant
+  // ne doit pas l'ajouter une seconde fois à la photo de fin de mois (voir
+  // `fetchComparaisonSoldes`). `rtt` reste la valeur à AFFICHER (colonne Acquisition).
+  let rttDejaDansSolde = false;
+  if (regleRTT) {
+    const [annee, mois] = moisIso.split("-").map(Number);
+    const finMois = new Date(Date.UTC(annee, mois, 0));
+    const periodeRtt = periodeContenant(
+      finMois,
+      regleRTT.periodeDebutMois,
+      regleRTT.periodeDebutJour,
+    );
+    const { debut } = resolverPointDepartAccrual(periodeRtt, soldeInitial, "rtt");
+    rttDejaDansSolde =
+      moisAcquisRtt(debut, finMois, periodeRtt) > moisEntiersEcoules(debut, finMois);
+  }
+  return { rtt, cpa, rttDejaDansSolde };
 }
 
 /** Même somme que l'ancien `accrualMensuelSomme`, mais un mois déjà figé
@@ -1647,7 +1684,7 @@ export async function fetchSoldes(
       soldeInitial,
       "rtt",
     );
-    const moisEcoules = moisEntiersEcoules(debutRtt, aujourdhui);
+    const moisEcoules = moisAcquisRtt(debutRtt, aujourdhui, periodeRtt);
     const typeRttIdPourGel = await getTypeAbsenceId(supabase, "RTT");
     const accrual =
       baseRtt +
@@ -1771,7 +1808,7 @@ export async function fetchSoldeAnticipe(
       soldeInitial,
       "rtt",
     );
-    const moisEcoules = moisEntiersEcoules(debutRtt, reference);
+    const moisEcoules = moisAcquisRtt(debutRtt, reference, periodeRtt);
     const typeRttIdPourGel = await getTypeAbsenceId(supabase, "RTT");
     const accrual =
       baseRtt +
@@ -2564,7 +2601,7 @@ export async function fetchHistoriqueRtt(
     base: baseRtt,
     dateAffichage: soldeDepartDate,
   } = resolverPointDepartAccrual(periodeRtt, soldeInitial, "rtt");
-  const moisEcoules = moisEntiersEcoules(debutRtt, aujourdhui);
+  const moisEcoules = moisAcquisRtt(debutRtt, aujourdhui, periodeRtt);
   const periodeConsoRtt = periodeConsommationAccrual(periodeRtt, soldeInitial);
 
   const typeAbsenceId = await getTypeAbsenceId(supabase, "RTT");

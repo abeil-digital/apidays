@@ -136,7 +136,10 @@ export function oracle({
   const refDansR = ref >= R.debut && ref <= R.fin;
   const debR = refDansR ? ref : R.debut,
     baseR = refDansR ? initial.rtt : 0;
-  const accR = baseR + tRTT * moisComplets(debR, D);
+  // RTT (23/11/2026) : dans le dernier mois de la période, l'acquisition du mois est
+  // comptée dès le 1er (sinon elle tomberait dans la période suivante, sans report).
+  const dansDernierMoisR = dD >= new Date(`${an}-12-01T00:00:00Z`) && D >= debR;
+  const accR = baseR + tRTT * Math.min(12, moisComplets(debR, D) + (dansDernierMoisR ? 1 : 0));
   const consR = somme((r) => r.rtt && r.date_debut >= debR && r.date_debut <= R.fin);
   const rtt = accR - consR + adj("RTT", false, debR, R.fin);
   return {

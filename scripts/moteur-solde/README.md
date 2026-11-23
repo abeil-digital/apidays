@@ -7,7 +7,7 @@ Le projet n'a pas de framework de tests : ce dossier en tient lieu pour le moteu
 - `oracle.mjs` recalcule les soldes **à partir des règles métier**, sans réutiliser le code du moteur
   (capital de période, solde initial, bonus d'ancienneté « jour de l'anniversaire », acquisition
   mensuelle créditée le 1er du mois suivant, transfert CPA → CP à la bascule, RTT par année civile).
-- `comparer-abeil.mjs` charge les vraies données d'Abeil (lecture seule), appelle le vrai moteur
+- `comparer-abeil.mjs` charge les données du tenant `TENANT` (défaut `abeil-sandbox` ; `abeil` refusé sans `AUTORISER_ABEIL=1`), en lecture seule, appelle le vrai moteur
   `fetchSoldes` et affiche **tout écart** moteur ≠ oracle (soldes « théoriques »), par collaborateur,
   type et date.
 - `hooks.mjs` / `register.mjs` / `clientStub.mjs` permettent d'exécuter le moteur sous Node (Node 24).
@@ -15,7 +15,7 @@ Le projet n'a pas de framework de tests : ce dossier en tient lieu pour le moteu
 
 ## Lancer
 ```bash
-TEST_EMAIL=<email d'un manager ou admin du tenant Abeil> \
+TEST_EMAIL=<email d'un manager ou admin du tenant choisi, ex. abeil-it@proton.me> \
 DATES=2026-10-08,2027-05-31,2027-06-15 \
 node --import ./scripts/moteur-solde/register.mjs scripts/moteur-solde/comparer-abeil.mjs
 ```

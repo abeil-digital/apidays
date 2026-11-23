@@ -1,5 +1,6 @@
 // Compare le moteur de solde (fetchSoldes) au calcul indépendant `oracle.mjs`, pour tous les
-// collaborateurs avec solde d'Abeil, à plusieurs dates. Lecture seule. Voir README.md.
+// collaborateurs avec solde du tenant choisi (TENANT, par défaut `abeil-sandbox`), à plusieurs
+// dates. Lecture seule. Voir README.md.
 //   TEST_EMAIL=<email d'un manager/admin du tenant> DATES=2026-10-08,2027-06-15 \
 //     node --import ./scripts/moteur-solde/register.mjs scripts/moteur-solde/comparer-abeil.mjs
 import { oracle } from "./oracle.mjs";
@@ -8,7 +9,13 @@ const { createClient } = stub.supabaseJs;
 const ENV = stub.ENVIRON;
 const admin = createClient(ENV.NEXT_PUBLIC_SUPABASE_URL, ENV.SUPABASE_SERVICE_ROLE_KEY);
 const EMAIL = process.env.TEST_EMAIL;
-if (!EMAIL) throw new Error("TEST_EMAIL requis (manager/admin du tenant Abeil)");
+if (!EMAIL) throw new Error("TEST_EMAIL requis (manager/admin du tenant choisi)");
+// Règle de Vincent (06/11/2026) : tests sur le sandbox, jamais sur les données réelles d'Abeil.
+const TENANT = process.env.TENANT ?? "abeil-sandbox";
+if (TENANT === "abeil" && process.env.AUTORISER_ABEIL !== "1")
+  throw new Error(
+    "Tenant `abeil` (production) refusé : utiliser abeil-sandbox, ou AUTORISER_ABEIL=1.",
+  );
 const { data: link } = await admin.auth.admin.generateLink({ type: "magiclink", email: EMAIL });
 const anon = createClient(ENV.NEXT_PUBLIC_SUPABASE_URL, ENV.NEXT_PUBLIC_SUPABASE_ANON_KEY, {
   auth: { persistSession: false },
@@ -22,7 +29,7 @@ if (error) throw error;
 stub.setClient(anon);
 const sol = await import("@/lib/data/soldes.repository");
 
-const { data: ent } = await admin.from("entreprises").select("id").eq("slug", "abeil").single();
+const { data: ent } = await admin.from("entreprises").select("id").eq("slug", TENANT).single();
 const { data: types } = await admin.from("types_absences").select("id,code");
 const code = (id) => types.find((t) => t.id === id)?.code;
 const { data: users } = await admin
