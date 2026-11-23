@@ -20,6 +20,7 @@ import {
   fetchAcquisitionsDuMois,
   fetchSoldes,
   geleAcquisitionsPourExport,
+  rttNouvellePeriodeEntre,
 } from "@/lib/data/soldes.repository";
 import { fetchSoldeInitial, fetchUtilisateursAdmin } from "@/lib/data/utilisateurs.repository";
 import { fetchEntrepriseCourante } from "@/lib/data/entreprise.repository";
@@ -932,6 +933,9 @@ export async function fetchComparaisonSoldes(
   veilleDebut.setUTCDate(veilleDebut.getUTCDate() - 1);
   const finMoisPrecedent = veilleDebut;
   const finMoisEnCours = new Date(`${periode.fin}T00:00:00Z`);
+  // Changement d'année RTT entre les deux photos (23/11/2026) : le RTT n'a pas de
+  // report, son compteur repart de zéro — voir `rttNouvellePeriodeEntre`.
+  const rttNouvellePeriode = await rttNouvellePeriodeEntre(finMoisPrecedent, finMoisEnCours);
 
   const [utilisateurs, mouvementsParUtilisateur, ajustementsParCle] = await Promise.all([
     fetchUtilisateursAdmin(),
@@ -997,7 +1001,11 @@ export async function fetchComparaisonSoldes(
           ajustementsParCle[`${u.id}:CP`] ?? 0,
         ),
         rtt: categorie(
-          soldesPrecedent.rtt.valeur + (acqPrecedent.rttDejaDansSolde ? 0 : acqPrecedent.rtt),
+          // Nouvelle année RTT (hors premier mois, déjà ancré sur le solde initial) :
+          // le compteur repart de zéro, le reliquat de l'année précédente est perdu.
+          rttNouvellePeriode && !premierMois
+            ? 0
+            : soldesPrecedent.rtt.valeur + (acqPrecedent.rttDejaDansSolde ? 0 : acqPrecedent.rtt),
           soldesEnCours.rtt.valeur +
             (acqEnCours.rttDejaDansSolde ? 0 : acqEnCours.rtt) +
             ajoutApercu.rtt,

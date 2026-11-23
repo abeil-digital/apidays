@@ -8777,6 +8777,12 @@ et décembre, +0,5 j à temps plein).
   affiche toujours 0,25). **Vérifié** sur novembre, décembre 2026 et janvier 2027 (sandbox) : résultats **identiques à ceux d'avant toute
   modification**, pour tous les collaborateurs. Janvier 2027 affiche déjà, avant comme après, un « écart non expliqué » (RTT qui repart à zéro avec
   l'année civile, sans report) : faux positif de bascule, même nature que celui déjà au Backlog pour juin 2027 — non lié à cette modification.
+- **Faux positif RTT de janvier corrigé (23/11/2026)** : le RTT n'a pas de report, son compteur repart de zéro à chaque nouvelle période ; l'écran
+  comparait pourtant le solde de fin décembre à celui de fin janvier (écart non expliqué −1,25 j pour Olivier). `rttNouvellePeriodeEntre`
+  (`soldes.repository.ts`, fondée sur la règle RTT paramétrée) détecte le changement d'année RTT ; `fetchComparaisonSoldes` prend alors **0** comme
+  solde de départ RTT (sauf premier mois suivi, déjà ancré sur le solde initial). La colonne « Précédent » affiche donc 0 en janvier, comme la fiche
+  de paie ; le reliquat perdu reste lisible sur l'export de décembre. **Vérifié sur le sandbox**, 6 mois comparés avant/après (oct. 2026 → juin
+  2027, 4 collaborateurs) : seul janvier change, écart RTT 0 pour tous. CP et CPA non touchés (le faux positif de juin reste au Backlog).
 - **Reste à trancher** : accord de Delphine (avance de 0,25 j), cas d'un contrat qui se termine en décembre (le mois est compté comme les autres, via
   `moisLimite`).
 

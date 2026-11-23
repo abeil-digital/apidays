@@ -106,6 +106,25 @@ function periodeContenant(reference: Date, moisDebut: number, jourDebut: number)
   return { debut, fin };
 }
 
+/** Vrai si les deux dates tombent dans deux périodes RTT différentes (23/11/2026) —
+ * le RTT n'a pas de report : au changement de période (1er janvier pour une année
+ * civile) le compteur repart de zéro. Utilisé par « Vérifier les fiches de paie »
+ * pour ne pas lire cette remise à zéro comme un écart non expliqué. */
+export async function rttNouvellePeriodeEntre(
+  datePrecedente: Date,
+  dateEnCours: Date,
+): Promise<boolean> {
+  const regleRTT = (await fetchReglesAcquisition()).find((r) => r.typeAbsence === "RTT");
+  if (!regleRTT) return false;
+  const avant = periodeContenant(
+    datePrecedente,
+    regleRTT.periodeDebutMois,
+    regleRTT.periodeDebutJour,
+  );
+  const apres = periodeContenant(dateEnCours, regleRTT.periodeDebutMois, regleRTT.periodeDebutJour);
+  return avant.debut.getTime() !== apres.debut.getTime();
+}
+
 function decalerPeriode(periode: Periode, ans: number): Periode {
   return {
     debut: new Date(
