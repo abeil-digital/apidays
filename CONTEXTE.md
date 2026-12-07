@@ -1492,7 +1492,7 @@ imposé/posé) — un vrai blocage plutôt qu'un avertissement visuel après cou
   quand elle partage la couleur du type affiché (avant, un jour "CP sur CP" se fondait visuellement en
   un bloc plein sans distinction — corrigé en rendant systématiquement deux demi-blocs plutôt qu'un
   bloc unique quand les couleurs coïncident). Vérifié en soumettant deux vraies demandes (14/08→24/08,
-  2j ; 10/08→13/08, 3j avec le 11 en transparence). `jourDejaOccupe` (CPI + demande) reste inchangée
+  2j ; 10/08→13/08, 3j avec le 11 en transparence). **Erratum (07/12/2026)** : ces valeurs étaient celles de l'écran ; une autre demande au milieu d'une période n'était pas déduite à l'enregistrement — voir « Poser autour de demandes existantes ». `jourDejaOccupe` (CPI + demande) reste inchangée
   par ailleurs, toujours utilisée pour désactiver les BORNES du `DatePicker` (on ne peut pas démarrer/
   finir littéralement sur un jour déjà occupé, seul le milieu d'une période n'est plus bloquant).
   - **Verrouillage du sélecteur de demi-journée sur une DJI** — cas à la marge signalé par Vincent :
@@ -8785,6 +8785,53 @@ et décembre, +0,5 j à temps plein).
   2027, 4 collaborateurs) : seul janvier change, écart RTT 0 pour tous. CP et CPA non touchés (le faux positif de juin reste au Backlog).
 - **Reste à trancher** : accord de Delphine (avance de 0,25 j), cas d'un contrat qui se termine en décembre (le mois est compté comme les autres, via
   `moisLimite`).
+
+**Poser autour de demandes existantes, et calendriers à deux demandes par jour (07/12/2026)**
+
+_Signalements_ : (1) Delphine : RTT posé le 28/12 matin, impossible de poser un CP le 28/12 après-midi, le sélecteur de date restait inactif.
+(2) Vincent, après une première correction : la demi-journée seule passait, mais pas un CP du 23/12 au 28/12 après-midi.
+
+_Causes_ :
+1. `jourDejaOccupe` (`PoserDemandeModal.tsx`) bloquait la journée **entière** dès qu'une demande ou un CPI la touchait.
+2. La première correction (non commitée) interdisait à une période de traverser une demi-journée déjà demandée à ses bornes : trop restrictive.
+3. **Défaut plus ancien, découvert en vérifiant** : un jour déjà demandé **au milieu** d'une période était déduit à l'écran mais **pas** à
+   l'enregistrement (`calculerNbDemiJournees` ne soustrait que fériés, CPI et DJI — jamais les autres demandes, sur tout l'historique git de la
+   fonction). Prouvé sur le sandbox : RTT le 16/12 puis CP 14→17/12 : écran **3 j**, enregistré **4 j** (16 décompté deux fois, donc aussi dans
+   le solde et l'export paie). La règle du 18/08 (« la transparence prime sur le blocage ») n'avait été vérifiée qu'à l'écran ; le correctif
+   serveur du même jour n'avait ajouté que DJI et CPI.
+
+_Règle retenue par Vincent_ (« on va rester là-dessus ») :
+- Une date n'est interdite comme début ou fin que si ses **deux** demi-journées sont prises (férié, CPI, DJI ou demande). Sur une borne à moitié
+  prise, seule la demi-journée libre est proposée (sélecteur verrouillé, libellés « Matin » / « A. midi »).
+- Une période qui passe par-dessus une demi-journée **déjà demandée** est **découpée** et envoyée en plusieurs demandes, annoncées à l'écran avant
+  l'envoi (« Des jours sont déjà posés sur cette période. 2 demandes seront envoyées : … »). Même principe que le CP à cheval sur deux périodes.
+- Fériés, CPI et DJI (Repos Abeil) **ne découpent pas** : l'enregistrement les déduit déjà, une seule demande comme avant.
+- Sans chevauchement avec une demande, rien ne change.
+- Écartée : une seule demande avec déduction à l'enregistrement — si la demande englobée est ensuite refusée ou annulée, le jour n'était plus compté
+  nulle part.
+
+_Implémentation_ :
+- `lib/segmentsDemande.ts` (nouveau, module pur) : `contournerDemandes(plage, demandes, estImposee)` — découpe en suites de demi-journées libres, ignore
+  les demandes refusées, annulées ou générées par un CPI, renvoie la plage inchangée sans chevauchement et `[]` si tout est déjà posé.
+- `PoserDemandeModal.tsx` : `jourDejaOccupe` fondé sur les deux demi-journées ; `demiDebut`/`demiFin` **effectifs** dérivés de l'occupation (couvre
+  une date pré-remplie depuis le calendrier avant chargement des demandes) ; `portions` (CP à cheval) puis `plagesEnvoi` ; envoi en boucle ;
+  message « Tous les jours de cette période sont déjà posés » ; annonce du découpage.
+- `DetailPeriodeConges.tsx` : `demiOccupeeSeule`, `deuxDemandesDuJour`.
+- `DashboardPage.tsx` et `CalendrierCollaborateur.tsx` : un jour à deux demandes est coupé en deux (variante `partage` de `MiniCalendrier`, couleur et
+  contour « en attente » propres à chaque moitié) ; le clic sur une moitié ouvre la demande correspondante ; la continuité avec une période voisine
+  se juge entre l'après-midi d'un jour et le matin du suivant.
+- `calculerNbDemiJournees`, le moteur de solde et l'export paie ne changent pas.
+
+_Vérifications_ (sandbox uniquement, données de test supprimées) : 16 787 combinaisons tirées au sort, comparées à un calcul indépendant (0 échec) ;
+10 cas réels dans le navigateur avec clic sur « Envoyer », notifications e-mail bloquées : le nombre enregistré est celui affiché. Avec RTT le 16
+(journée), le 21 après-midi et le 28 matin déjà posés : 28 après-midi = 0,5 j ; 23→28 = 2,5 j en 2 demandes ; 28→30 = 2,5 j ; 23→29 = 3,5 j en 2 ;
+21→23 = 2,5 j en 2 ; 17→21 = 2,5 j ; 14→17 = 3 j en 2. CP à cheval 28/05→02/06/2027 = 4 j en 2. Calendriers collaborateur et manager contrôlés
+(clic gauche = RTT, droite = CP). `tsc`/`eslint`/`prettier`/`npm run build` propres.
+
+_Limites connues_ (voir Backlog) : le manager reçoit autant de demandes et d'e-mails que de morceaux ; les chevauchements enregistrés **avant** ce
+correctif ne sont pas recalculés (existence non vérifiée chez Abeil) ; le serveur n'interdit toujours pas un chevauchement (contrôle dans le
+formulaire seulement) ; si un envoi échoue au milieu d'un découpage, les premiers morceaux restent enregistrés ;
+`PoserCongePourCollaborateurModal.tsx` (ouvert nulle part aujourd'hui) garde l'ancien comportement.
 
 ## À faire
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { demiCouvertePeriode, deuxDemandesDuJour } from "@/components/demandes/DetailPeriodeConges";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, Newspaper, PlusCircle } from "lucide-react";
@@ -420,6 +421,23 @@ export function DashboardPage() {
       return { classeFond: classeFondTypeBadge("FERIE") };
     }
 
+    // Deux demandes le même jour : une moitié chacune, avec son propre contour
+    // "en attente".
+    const deux = deuxDemandesDuJour(demandes, iso);
+    if (deux) {
+      const couleur = (d: Demande) => `var(${VAR_COULEUR_TYPE[codeBadgeDemande(d)]})`;
+      const contour = (d: Demande) =>
+        d.statut === "en attente" ? "var(--color-status-warning-fg)" : undefined;
+      return {
+        partage: {
+          gauche: couleur(deux.matin),
+          droite: couleur(deux.apresMidi),
+          couleurContourGauche: contour(deux.matin),
+          couleurContourDroite: contour(deux.apresMidi),
+        },
+      };
+    }
+
     const demande = demandeDuJour(iso);
     if (demande) {
       const code = codeBadgeDemande(demande);
@@ -474,6 +492,21 @@ export function DashboardPage() {
   }
 
   function estEnGroupe(isoA: string, isoB: string): boolean {
+    // Jour partagé : la continuité se juge entre l'après-midi du premier jour et
+    // le matin du second.
+    if (deuxDemandesDuJour(demandes, isoA) || deuxDemandesDuJour(demandes, isoB)) {
+      const [avant, apres] = isoA < isoB ? [isoA, isoB] : [isoB, isoA];
+      const sur = (iso: string, demi: "matin" | "apres_midi") =>
+        demandes.find(
+          (d) =>
+            d.statut !== "refusé" &&
+            d.statut !== "annulé" &&
+            !d.congeImposeId &&
+            demiCouvertePeriode(iso, demi, d.debut, d.fin, d.demiDebut, d.demiFin),
+        );
+      const fin = sur(avant, "apres_midi");
+      return Boolean(fin && fin.id === sur(apres, "matin")?.id);
+    }
     const demandeA = demandeDuJour(isoA);
     const demandeB = demandeDuJour(isoB);
     if (demandeA || demandeB) return Boolean(demandeA && demandeB && demandeA.id === demandeB.id);
@@ -508,6 +541,12 @@ export function DashboardPage() {
     const cal = calendrierPourAnnee(annee);
     const ferie = cal.joursFeries.find((f) => f.date === iso);
     if (ferie) return { kind: "ferie", ferie };
+
+    // Jour partagé : la moitié cliquée choisit la demande ouverte.
+    const deux = deuxDemandesDuJour(demandes, iso);
+    if (deux) {
+      return { kind: "demande", demande: moitieCliquee === "droite" ? deux.apresMidi : deux.matin };
+    }
 
     const demande = demandeDuJour(iso);
     if (demande) {

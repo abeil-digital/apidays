@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 import { Send, X } from "lucide-react";
-import type { Demande, DemiJournee, TypeDemande } from "@/lib/types";
-import { formatJours, todayISO } from "@/lib/format";
+import type { DemiJournee, TypeDemande } from "@/lib/types";
+import { formatJours, formatPeriodeDemande, todayISO } from "@/lib/format";
+import { contournerDemandes, type PlageDemande } from "@/lib/segmentsDemande";
 import { estJourOuvre } from "@/lib/joursFeries";
 import { useCalendrier } from "@/hooks/useCalendrier";
 import { useDemandes } from "@/hooks/useDemandes";
@@ -29,6 +30,7 @@ import {
   DetailPeriodeConges,
   creerResolveurOccupant,
   demiCouvertePeriode,
+  demiOccupeeSeule,
 } from "@/components/demandes/DetailPeriodeConges";
 
 interface OptionType {
@@ -204,8 +206,8 @@ export function PoserDemandeModal({
   const [optionKey, setOptionKey] = useState("CP");
   const [debut, setDebut] = useState(dateInitiale ?? "");
   const [fin, setFin] = useState("");
-  const [demiDebut, setDemiDebut] = useState<DemiJournee>("matin");
-  const [demiFin, setDemiFin] = useState<DemiJournee>("apres_midi");
+  const [demiDebutSaisi, setDemiDebut] = useState<DemiJournee>("matin");
+  const [demiFinSaisi, setDemiFin] = useState<DemiJournee>("apres_midi");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [envoiEnCours, setEnvoiEnCours] = useState(false);
@@ -216,14 +218,10 @@ export function PoserDemandeModal({
   const congesImposes = [...calActuel.congesImposes, ...calSuivant.congesImposes];
   const djImposees = [...calActuel.djImposees, ...calSuivant.djImposees];
 
-  function demandeDuJour(iso: string): Demande | undefined {
-    return demandes.find(
-      (d) => d.statut !== "refusé" && d.statut !== "annulé" && iso >= d.debut && iso <= d.fin,
-    );
-  }
-
+  // Bloqué seulement si les DEUX demi-journées sont prises (07/12/2026, bug : un
+  // RTT le matin interdisait de poser un CP l'après-midi du même jour).
   function jourDejaOccupe(iso: string): boolean {
-    return congesImposes.some((c) => iso >= c.debut && iso <= c.fin) || Boolean(demandeDuJour(iso));
+    return Boolean(occupant(iso, "matin")) && Boolean(occupant(iso, "apres_midi"));
   }
 
   // Créneau DJI sur une date donnée (`null` si aucune DJI ce jour-là) — sert à
@@ -231,19 +229,18 @@ export function PoserDemandeModal({
   // sur une DJI : ce créneau est déjà imposé, donc pas question de le
   // proposer comme un choix, un seul reste cohérent (18/08/2026, cas signalé
   // par Vincent).
-  function djiSurDate(iso: string): DemiJournee | null {
-    const dj = djImposees.find((d) => d.date === iso);
-    return dj ? dj.demiJournee : null;
+  function demiPriseSurDate(iso: string): DemiJournee | null {
+    return demiOccupeeSeule(occupant, iso);
   }
 
   // Demi-journée à proposer par défaut pour une borne qui tombe sur une DJI —
   // celle que la DJI n'occupe PAS, seule option cohérente (démarrer/finir sur
   // le créneau déjà imposé n'a pas de sens, il est déjà exclu du décompte).
   function demiParDefautDebut(iso: string): DemiJournee {
-    return djiSurDate(iso) === "matin" ? "apres_midi" : "matin";
+    return demiPriseSurDate(iso) === "matin" ? "apres_midi" : "matin";
   }
   function demiParDefautFin(iso: string): DemiJournee {
-    return djiSurDate(iso) === "apres_midi" ? "matin" : "apres_midi";
+    return demiPriseSurDate(iso) === "apres_midi" ? "matin" : "apres_midi";
   }
 
   // Ce qui occupe DÉJÀ une demi-journée, indépendamment de la demande en
@@ -315,6 +312,23 @@ export function PoserDemandeModal({
   // pas une vraie période multi-jours (même logique que `finPourCalcul`
   // plus bas).
   const unSeulJour = Boolean(debut) && (!fin || fin === debut);
+  // Demi-journées EFFECTIVES : si l'une est déjà prise sur une borne, seule
+  // l'autre est possible, quelle que soit la saisie (ex. date pré-remplie
+  // depuis le calendrier, avant que les demandes soient chargées).
+  const priseBorneDebut = debut ? demiPriseSurDate(debut) : null;
+  const priseBorneFin = unSeulJour ? priseBorneDebut : fin ? demiPriseSurDate(fin) : null;
+  const demiDebut: DemiJournee =
+    priseBorneDebut === "matin"
+      ? "apres_midi"
+      : unSeulJour && priseBorneDebut === "apres_midi"
+        ? "matin"
+        : demiDebutSaisi;
+  const demiFin: DemiJournee =
+    priseBorneFin === "apres_midi"
+      ? "matin"
+      : unSeulJour && priseBorneDebut === "matin"
+        ? "apres_midi"
+        : demiFinSaisi;
   const dureeUnJour: DureeUnJour =
     demiDebut === "matin" && demiFin === "apres_midi"
       ? "entiere"
@@ -328,11 +342,11 @@ export function PoserDemandeModal({
   // Vincent). `disabled` sur le `SelectPille` quand une seule option reste :
   // rien à choisir, le verrouillage doit être visible, pas juste une liste
   // réduite à un select toujours actif.
-  const djiJourUnique = debut ? djiSurDate(debut) : null;
+  const priseJourUnique = debut ? demiPriseSurDate(debut) : null;
   const dureeUnJourOptions: { value: DureeUnJour; label: string }[] =
-    djiJourUnique === "matin"
+    priseJourUnique === "matin"
       ? [{ value: "apres_midi", label: "A. midi" }]
-      : djiJourUnique === "apres_midi"
+      : priseJourUnique === "apres_midi"
         ? [{ value: "matin", label: "Matin" }]
         : [
             { value: "entiere", label: "Journée" },
@@ -340,23 +354,23 @@ export function PoserDemandeModal({
             { value: "apres_midi", label: "A. midi" },
           ];
 
-  const djiDebutJour = debut ? djiSurDate(debut) : null;
+  const priseDebutJour = debut ? demiPriseSurDate(debut) : null;
   const demiDebutOptions: { value: DemiJournee; label: string }[] =
-    djiDebutJour === "matin"
+    priseDebutJour === "matin"
       ? [{ value: "apres_midi", label: "A. midi" }]
-      : djiDebutJour === "apres_midi"
-        ? [{ value: "matin", label: "Journée" }]
+      : priseDebutJour === "apres_midi"
+        ? [{ value: "matin", label: "Matin" }]
         : [
             { value: "matin", label: "Journée" },
             { value: "apres_midi", label: "A. midi" },
           ];
 
-  const djiFinJour = fin ? djiSurDate(fin) : null;
+  const priseFinJour = fin ? demiPriseSurDate(fin) : null;
   const demiFinOptions: { value: DemiJournee; label: string }[] =
-    djiFinJour === "apres_midi"
+    priseFinJour === "apres_midi"
       ? [{ value: "matin", label: "Matin" }]
-      : djiFinJour === "matin"
-        ? [{ value: "apres_midi", label: "Journée" }]
+      : priseFinJour === "matin"
+        ? [{ value: "apres_midi", label: "A. midi" }]
         : [
             { value: "apres_midi", label: "Journée" },
             { value: "matin", label: "Matin" },
@@ -499,64 +513,62 @@ export function PoserDemandeModal({
       (soldeApresApresBascule !== null && soldeApresApresBascule < 0)
     : soldeApres !== null && soldeApres < 0;
 
+  // Demandes réellement envoyées. À cheval sur deux périodes CP (Parcours B,
+  // 16/09/2026) : une par période, la 1ʳᵉ fermant l'après-midi du jour de bascule,
+  // la 2ᵉ ouvrant le matin du lendemain — voir CONTEXTE.md. Puis chacune est
+  // découpée autour des demandes déjà posées (`contournerDemandes`).
+  const portions: PlageDemande[] = !debut
+    ? []
+    : cpACheval && periodeCpDebut
+      ? [
+          { debut, fin: periodeCpDebut.fin, demiDebut, demiFin: "apres_midi" },
+          {
+            debut: jourSuivantIso(periodeCpDebut.fin),
+            fin: finPourCalcul,
+            demiDebut: "matin",
+            demiFin,
+          },
+        ]
+      : [{ debut, fin: finPourCalcul, demiDebut, demiFin }];
+  const estImposee = (iso: string, demi: DemiJournee) =>
+    ["FERIE", "CPI", "DJI"].includes(occupant(iso, demi) ?? "");
+  const plagesEnvoi = portions.flatMap((p) => contournerDemandes(p, demandes, estImposee));
+  const periodeContournee = plagesEnvoi.length !== portions.length;
+  const libellePlage = (p: PlageDemande) => {
+    const dates = formatPeriodeDemande(p.debut, p.fin);
+    if (p.debut === p.fin) {
+      if (p.demiFin === "matin") return `${dates} (matin)`;
+      if (p.demiDebut === "apres_midi") return `${dates} (après-midi)`;
+      return dates;
+    }
+    const precisions = [
+      p.demiDebut === "apres_midi" ? "début après-midi" : "",
+      p.demiFin === "matin" ? "fin matin" : "",
+    ].filter(Boolean);
+    return precisions.length ? `${dates} (${precisions.join(", ")})` : dates;
+  };
+
   async function handleSubmit() {
     if (!debut) {
       setError("Merci d'indiquer une date de début.");
       return;
     }
-    // Pas de filet de sécurité anti-chevauchement ici (retiré le 18/08/2026,
-    // décision produit) : un jour déjà occupé au milieu de la période choisie
-    // — par un CPI, une DJI, ou une AUTRE demande personnelle déjà posée —
-    // ne bloque jamais l'envoi. Ce jour est déjà exclu du décompte affiché
-    // (`occupant`, `creerResolveurOccupant`) et matérialisé en transparence dans le détail
-    // "voir" (ex. une demande CP 10/08→13/08 avec le 11/08 déjà posé ailleurs
-    // affiche 3 jours, transparence sur le 11) — exactement le même principe
-    // que pour un jour férié au milieu d'une période : pas de blocage, juste
-    // de la transparence sur ce qui compte réellement. Les BORNES
-    // (début/fin), elles, restent bloquées par le `disabled` des
-    // `DatePicker` (`jourIndisponible`/`jourDejaOccupe`, inchangé) — on ne
-    // peut pas démarrer/finir littéralement sur un jour déjà occupé.
+    // Aucun blocage sur un jour déjà demandé au milieu de la période (décision du
+    // 18/08/2026, "la transparence prime sur le blocage") : la période est
+    // découpée autour de ce qui est déjà posé (`plagesEnvoi`, 07/12/2026).
+    if (plagesEnvoi.length === 0) {
+      setError("Tous les jours de cette période sont déjà posés.");
+      return;
+    }
     setError("");
     setEnvoiEnCours(true);
     try {
-      if (cpACheval && periodeCpDebut) {
-        // Demande à cheval sur deux périodes CP (Parcours B, 16/09/2026) :
-        // scindée en deux demandes distinctes dès la pose, chacune un CP
-        // simple entièrement contenu dans sa propre période — pas de
-        // répartition au prorata côté moteur de calcul, voir CONTEXTE.md.
-        // Le jour de bascule (dernier jour de la période de `debut`) ferme
-        // la 1ʳᵉ demande l'après-midi, le lendemain ouvre la 2ᵉ le matin —
-        // c'est toujours une journée pleine (jamais la borne choisie par
-        // l'utilisateur), donc jamais de demi-journée à répartir ici.
-        const finPortion1 = periodeCpDebut.fin;
-        const debutPortion2 = jourSuivantIso(finPortion1);
+      for (const plage of plagesEnvoi) {
         await ajouterDemande({
           type: option.type,
           isAnticipation: option.isAnticipation,
-          debut,
-          fin: finPortion1,
-          demiDebut,
-          demiFin: "apres_midi",
           note,
-        });
-        await ajouterDemande({
-          type: option.type,
-          isAnticipation: option.isAnticipation,
-          debut: debutPortion2,
-          fin: finPourCalcul,
-          demiDebut: "matin",
-          demiFin,
-          note,
-        });
-      } else {
-        await ajouterDemande({
-          type: option.type,
-          isAnticipation: option.isAnticipation,
-          debut,
-          fin: finPourCalcul,
-          demiDebut,
-          demiFin,
-          note,
+          ...plage,
         });
       }
       onSuccess?.();
@@ -763,6 +775,16 @@ export function PoserDemandeModal({
               )}
             </div>
           </div>
+
+          {periodeContournee && plagesEnvoi.length > 0 && (
+            <p className="text-ink-900 mt-2 px-1 text-xs">
+              Des jours sont déjà posés sur cette période.{" "}
+              {plagesEnvoi.length > 1
+                ? `${plagesEnvoi.length} demandes seront envoyées`
+                : "Sera envoyé"}{" "}
+              : {plagesEnvoi.map(libellePlage).join(" · ")}.
+            </p>
+          )}
 
           {joursDemandes !== null && (
             <p className="text-ink-500 mt-2 px-1 text-xs">

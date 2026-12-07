@@ -79,6 +79,39 @@ export function creerResolveurOccupant({
   };
 }
 
+/** La seule demi-journée prise d'un jour (par un férié, un CPI, une DJI ou une
+ * demande) — `null` si le jour est libre ou entièrement pris. Sert à proposer,
+ * dans les fenêtres de pose, l'autre demi-journée (07/12/2026). */
+export function demiOccupeeSeule(
+  occupant: (iso: string, demi: DemiJournee) => TypeBadgeCode | null,
+  iso: string,
+): DemiJournee | null {
+  const matin = Boolean(occupant(iso, "matin"));
+  const apresMidi = Boolean(occupant(iso, "apres_midi"));
+  if (matin === apresMidi) return null;
+  return matin ? "matin" : "apres_midi";
+}
+
+/** Les deux demandes d'un jour partagé (matin ≠ après-midi), pour les calendriers
+ * (07/12/2026, ex. RTT le matin + CP l'après-midi) — `null` sinon. Les demandes
+ * générées par un CPI sont ignorées, comme partout dans ces calendriers. */
+export function deuxDemandesDuJour<T extends Demande>(
+  demandes: T[],
+  iso: string,
+): { matin: T; apresMidi: T } | null {
+  const surLaDemi = (demi: DemiJournee) =>
+    demandes.find(
+      (d) =>
+        d.statut !== "refusé" &&
+        d.statut !== "annulé" &&
+        !d.congeImposeId &&
+        demiCouvertePeriode(iso, demi, d.debut, d.fin, d.demiDebut, d.demiFin),
+    );
+  const matin = surLaDemi("matin");
+  const apresMidi = surLaDemi("apres_midi");
+  return matin && apresMidi && matin.id !== apresMidi.id ? { matin, apresMidi } : null;
+}
+
 // Libellé de mois d'une semaine (L-V) — celui du mois majoritaire parmi ses
 // jours, pas celui du premier jour : une semaine à cheval sur deux mois
 // (ex. lundi 31 août, mardi-vendredi 1-4 septembre) doit s'afficher sous
