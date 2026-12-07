@@ -8829,7 +8829,10 @@ _Vérifications_ (sandbox uniquement, données de test supprimées) : 16 787 com
 (clic gauche = RTT, droite = CP). `tsc`/`eslint`/`prettier`/`npm run build` propres.
 
 _Limites connues_ (voir Backlog) : le manager reçoit autant de demandes et d'e-mails que de morceaux ; les chevauchements enregistrés **avant** ce
-correctif ne sont pas recalculés (existence non vérifiée chez Abeil) ; le serveur n'interdit toujours pas un chevauchement (contrôle dans le
+correctif ne sont pas recalculés — **recherche faite le 07/12/2026 chez Abeil, à la demande de Vincent, en lecture seule** (dates, types,
+statuts, nombres de jours, calendrier, lignes de paie ; ni commentaires ni messages) : 87 demandes lues dont 84 actives, 10 collaborateurs,
+**aucun chevauchement** entre demandes d'un même collaborateur et **aucun** nombre enregistré différent d'un recalcul avec le calendrier actuel
+(détection contrôlée avec des cas fictifs en mémoire) : rien à corriger ; le serveur n'interdit toujours pas un chevauchement (contrôle dans le
 formulaire seulement) ; si un envoi échoue au milieu d'un découpage, les premiers morceaux restent enregistrés ;
 `PoserCongePourCollaborateurModal.tsx` (ouvert nulle part aujourd'hui) garde l'ancien comportement.
 
